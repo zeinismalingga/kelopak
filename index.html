@@ -55,7 +55,7 @@ h1{font-size:clamp(36px,5.4vw,52px)}h2{font-size:clamp(28px,4vw,40px)}h3{font-si
 <div id="photo" class="ph" hidden>
 <h2 id="pt" tabindex="-1">Mulai dari foto wajah</h2>
 <p id="pi">Pilih foto selfie untuk melihat kilap minyak, kemerahan, noda, dan garis halus yang tampak. Setelah itu lanjut ke 16 pertanyaan.</p>
-<div id="p1" class="ph"><ul style="margin:0;padding-left:20px"><li>Wajah lurus ke depan, tanpa kacamata</li><li>Cahaya siang yang rata, tanpa flash</li><li>Tanpa makeup dan filter</li></ul><div class="row"><label class="b">Pilih atau ambil foto<input type="file" id="file" accept="image/*"></label><button class="b g" data-skip>Lewati</button></div><p style="font-size:15px">Foto diproses di perangkat Anda. Foto tidak dikirim atau disimpan, hanya ditampilkan lagi di halaman hasil.</p></div>
+<div id="p1" class="ph"><ul style="margin:0;padding-left:20px"><li>Wajah lurus ke depan dan memenuhi foto</li><li>Tanpa kacamata, topi, atau rambut di dahi</li><li>Cahaya siang yang rata, tanpa flash</li><li>Tanpa makeup dan filter</li></ul><div class="row"><label class="b">Pilih atau ambil foto<input type="file" id="file" accept="image/*"></label><button class="b g" data-skip>Lewati</button></div><p style="font-size:15px">Foto diproses di perangkat Anda. Foto tidak dikirim atau disimpan, hanya ditampilkan lagi di halaman hasil.</p></div>
 <div id="p2" class="ph" hidden><div class="st"><canvas id="cv" width="360" height="450" aria-label="Foto wajah, geser untuk mengatur posisi"></canvas><svg viewBox="0 0 360 450" aria-hidden="true"><path fill="#4a0627" fill-opacity=".45" fill-rule="evenodd" d="M0 0H360V450H0ZM180 48A125 170 0 1 0 180 388 125 170 0 1 0 180 48Z"/><g fill="none" stroke="#fff" stroke-width="2.5"><ellipse cx="180" cy="218" rx="125" ry="170"/><path stroke-dasharray="6 6" d="M100 200H168M192 200H260M145 305H215"/></g></svg></div><p id="pm2" role="status"></p><label class="zm" for="zoom">Perbesar<input type="range" id="zoom" min="0" max="100" value="0"></label><div class="row"><button class="b" id="an">Analisis foto</button><button class="b g" data-new>Ganti foto</button></div></div>
 <div id="p3" class="ph" hidden><p id="pw" style="font-weight:600"></p><ul class="ms" id="pr"></ul><p style="font-size:15px">Perkiraan kasar dari warna dan tekstur foto, bukan diagnosis. Cahaya, kamera, dan makeup sangat memengaruhinya. Tipe kulit tetap dihitung dari jawaban kuis.</p><div class="row"><button class="b" data-skip>Lanjut ke soal 1</button><button class="b g" data-new>Ganti foto</button></div></div>
 <p id="pe" role="alert" style="font-weight:600;color:var(--hot)"></p>
@@ -155,8 +155,8 @@ $('how').innerHTML=[['Jawab Kuis','16 pertanyaan singkat tentang kondisi kulit A
 
 /* ---------- foto wajah: semua diproses di browser ---------- */
 const cv=$('cv'),cx=cv.getContext('2d',{willReadFrequently:true}),W=360,H=450,CX=180,CY=218,EY=200,ED=92;
-let shot='',im=null,T=null,base=1,tok=0;
-const show=n=>{for(const x of[1,2,3])$('p'+x).hidden=x!==n;$('pi').hidden=n!==1;$('pe').textContent='';$('pt').textContent=n===3?'Yang tampak di foto':n===2?'Paskan posisi wajah':'Mulai dari foto wajah'};
+let shot='',yaw=0,seen=0,im=null,T=null,base=1,tok=0;
+const YAW=.4,show=n=>{for(const x of[1,2,3])$('p'+x).hidden=x!==n;$('pi').hidden=n!==1;$('pe').textContent='';$('pt').textContent=n===3?'Yang tampak di foto':n===2?'Paskan posisi wajah':'Mulai dari foto wajah'};
 function resetP(){tok++;shot='';im=T=null;$('file').value='';cx.clearRect(0,0,W,H);show(1)}
 const paint=()=>{cx.setTransform(1,0,0,1,0,0);cx.fillStyle='#ffbdd6';cx.fillRect(0,0,W,H);const c=Math.cos(T.r)*T.s,n=Math.sin(T.r)*T.s;cx.setTransform(c,n,-n,c,T.x,T.y);cx.imageSmoothingQuality='high';cx.drawImage(im,0,0);cx.setTransform(1,0,0,1,0,0)};
 const zv=()=>{$('zoom').value=Math.round(Math.log(T.s/base)/Math.log(6)*100)};
@@ -172,10 +172,12 @@ const getApi=()=>api??=(async()=>{
 })().catch(e=>{api=null;throw e});
 const mid=a=>({x:a.reduce((t,p)=>t+p.x,0)/a.length,y:a.reduce((t,p)=>t+p.y,0)/a.length});
 async function locate(){
- const f=await getApi(),all=await f.detectAllFaces(im,new f.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:.4})).withFaceLandmarks(true);
- if(!all.length)return 0;
- const m=all.sort((a,b)=>b.detection.box.area-a.detection.box.area)[0].landmarks,a=mid(m.getLeftEye()),b=mid(m.getRightEye()),dx=b.x-a.x,dy=b.y-a.y,s=ED/Math.hypot(dx,dy),r=-Math.atan2(dy,dx),mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
- T={s,r,x:CX-(Math.cos(r)*mx-Math.sin(r)*my)*s,y:EY-(Math.sin(r)*mx+Math.cos(r)*my)*s};return all.length;
+ const f=await getApi(),find=(z,q)=>f.detectAllFaces(im,new f.TinyFaceDetectorOptions({inputSize:z,scoreThreshold:q})).withFaceLandmarks(true);let all=[];
+ for(const[z,q]of[[416,.4],[224,.4],[608,.4],[320,.25]]){all=await find(z,q);if(all.length)break}
+ seen=all.length;if(!seen)return 0;
+ const m=all.sort((a,b)=>b.detection.box.area-a.detection.box.area)[0].landmarks,pt=m.positions,a=mid(m.getLeftEye()),b=mid(m.getRightEye()),dx=b.x-a.x,dy=b.y-a.y,s=ED/Math.hypot(dx,dy),r=-Math.atan2(dy,dx),mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+ T={s,r,x:CX-(Math.cos(r)*mx-Math.sin(r)*my)*s,y:EY-(Math.sin(r)*mx+Math.cos(r)*my)*s};
+ const px=p=>Math.cos(r)*p.x-Math.sin(r)*p.y,j0=px(pt[0]),j1=px(pt[16]),nx=px(pt[30]);yaw=(2*nx-j0-j1)/(j1-j0);return seen;
 }
 $('file').onchange=async e=>{
  const file=e.target.files[0];if(!file)return;const t=++tok,u=URL.createObjectURL(file);$('pe').textContent='';
@@ -184,10 +186,10 @@ $('file').onchange=async e=>{
   const k=Math.min(1,1600/Math.max(g.naturalWidth,g.naturalHeight)),c=document.createElement('canvas');c.width=Math.round(g.naturalWidth*k);c.height=Math.round(g.naturalHeight*k);c.getContext('2d').drawImage(g,0,0,c.width,c.height);im=c;
  }catch{if(t===tok){$('pe').textContent='Foto ini tidak bisa dibuka. Coba pakai JPG atau PNG.';$('file').value=''}return}finally{URL.revokeObjectURL(u)}
  base=Math.max(W/im.width,H/im.height);T={s:base,r:0,x:(W-im.width*base)/2,y:(H-im.height*base)/2};
- show(2);paint();zv();$('an').disabled=true;$('pm2').textContent='Mencari wajah…';
+ seen=-1;yaw=0;show(2);paint();zv();$('an').disabled=true;$('pm2').textContent='Mencari wajah…';
  let n=-1;try{n=await Promise.race([locate(),new Promise((_,x)=>setTimeout(x,25000))])}catch{}
  if(t!==tok)return;paint();zv();$('an').disabled=false;
- $('pm2').textContent=n>1?'Ada beberapa wajah. Yang terbesar dipilih, geser foto bila keliru.':n===1?'Wajah ditemukan. Geser foto bila mata dan mulut belum pas di garis putus-putus.':'Wajah belum ditemukan otomatis. Geser dan perbesar foto sampai mata dan mulut pas di garis putus-putus.';
+ $('pm2').textContent=n>0&&Math.abs(yaw)>YAW?'Wajah tampak menoleh. Pakai foto yang menghadap lurus ke kamera.':n>1?'Ada beberapa wajah. Yang terbesar dipilih, geser foto bila keliru.':n===1?'Wajah ditemukan. Geser foto bila mata dan mulut belum pas di garis putus-putus.':'Wajah belum ditemukan otomatis. Geser dan perbesar foto sampai mata dan mulut pas di garis putus-putus.';
 };
 let drag=null;
 cv.onpointerdown=e=>{if(!T)return;drag=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
@@ -209,28 +211,39 @@ function analyze(D,scale){
  const ch=[...r.pipiKi,...r.pipiKa],mL=med(ch.map(i=>L[i])),mC=med(ch.map(i=>Math.hypot(A[i],B[i])));
  const skin=i=>L[i]>mL*.55&&A[i]>0&&B[i]>-2,use=a=>a.filter(skin),part=(a,f)=>a.length?a.filter(f).length/a.length:0;
  const cov=(...k)=>{const a=k.flatMap(x=>r[x]);return use(a).length/a.length};
- if(mL<8||cov('pipiKi','pipiKa')<.55)return null;
- const b1=blur(L,1),b9=blur(L,9),gr=(a,d)=>avg(a.map(i=>Math.abs(b1[i+d]-b1[i-d]))),md=a=>med(r.dahi.map(i=>a[i]))-med(ch.map(i=>a[i]));
+ if(mL<8||cov('pipiKi','pipiKa')<.7)return null;
+ const b1=blur(L,1),b3=blur(L,3),b9=blur(L,9),gr=(a,d)=>avg(a.map(i=>Math.abs(b1[i+d]-b1[i-d]))),md=a=>med(r.dahi.map(i=>a[i]))-med(ch.map(i=>a[i]));
  // rambut: helai tegak (selisih mendatar besar) atau warnanya jauh dari pipi
- const hair=(gr(r.dahi,2)>mL*.03&&gr(r.dahi,2)>gr(r.dahi,2*W)*1.15)||Math.hypot(md(A),md(B))>12||Math.abs(md(L))>mL*.3;
+ const hair=(gr(r.dahi,2)>mL*.03&&gr(r.dahi,2)>gr(r.dahi,2*W)*1.15)||Math.hypot(md(A),md(B))>12||md(L)<-mL*.3||md(L)>Math.max(18,mL*.45);
  const dahiOk=cov('dahi')>.6&&!hair,tz=use([...(dahiOk?r.dahi:[]),...r.hidung]),pores=use(ch);
- const shine=part(tz,i=>L[i]>mL+13&&Math.hypot(A[i],B[i])<mC*.9);
+ const pct=(a,q)=>{const x=Float32Array.from(a).sort();return x.length?x[Math.min(x.length-1,x.length*q|0)]:0};
+ const gl=k=>{const a=use(r[k]);if(a.length<50)return 0;const l=a.map(i=>b3[i]),hi=pct(l,.96),lo=pct(l,.4),C=i=>Math.hypot(A[i],B[i]),top=a.filter(i=>b3[i]>=hi),low=a.filter(i=>b3[i]<=lo);return hi-lo+.6*Math.max(0,med(low.map(C))-med(top.map(C)))},shine=dahiOk?gl('dahi')*.65+gl('hidung')*.35:gl('hidung')*.6;
+ // dagu hanya jadi pembanding bila bukan janggut
+ const cd=f=>med(r.dagu.map(f))-med(ch.map(f)),daguOk=cov('dagu')>.8&&Math.abs(cd(i=>L[i]))<mL*.25,refOk=dahiOk||daguOk,pipiOk=cov('pipiKi')>.85&&cov('pipiKa')>.85;
  const red=med(use([...ch,...r.hidung]).map(i=>A[i]))-med(use(dahiOk?r.dahi:r.dagu).map(i=>A[i]));
- const spot=part(pores,i=>b1[i]<b9[i]-mL*.05);
- const line=avg(r.dahi.map(i=>Math.abs(2*b1[i]-b1[i-4*W]-b1[i+4*W])))/mL*100;
+ const tb=Math.max(3.4,mL*.05),bin=i=>b1[i]<b9[i]-tb,
+  spot=part(pores,bin);
+ const hz=i=>{let t=0;for(let k=-14;k<=14;k+=2)t+=b1[i+k];return t/15},line=dahiOk?avg(r.dahi.filter((_,n)=>n%3===0).map(i=>Math.abs(2*hz(i)-hz(i-5*W)-hz(i+5*W))))/Math.max(mL,45)*100:0;
  const lr=Math.abs(med(r.pipiKi.map(i=>L[i]))-med(r.pipiKa.map(i=>L[i])));
  const low=scale>1.6,dark=mL<22,over=mL>90,side=lr>12;
- if(dark)w.push('Foto agak gelap.');if(over)w.push('Foto terlalu terang.');if(side)w.push('Cahaya dari satu sisi lebih kuat.');if(low)w.push('Wajah terlalu kecil atau resolusinya rendah.');if(!dahiOk)w.push('Dahi tertutup rambut atau tidak terbaca.');
+ if(dark)w.push('Foto agak gelap.');if(over)w.push('Foto terlalu terang.');if(side)w.push('Cahaya dari satu sisi lebih kuat.');if(low)w.push('Wajah terlalu kecil atau resolusinya rendah.');if(!pipiOk)w.push('Pipi sebagian tertutup.');if(!dahiOk)w.push('Dahi tertutup rambut atau tidak terbaca.');
  const c=x=>Math.max(3,Math.min(100,Math.round(x*100)));
- return{v:[over?null:c(shine/.22),dark?null:c(red/9),low||side?null:c((spot-.02)/.16),low||!dahiOk?null:c((line-.8)/5)],w};
+ return{v:[over||side?null:c((shine-SH[0])/SH[1]),dark||side||!refOk?null:c(red/9),low||side||!pipiOk?null:c((spot-.02)/.16),low||!dahiOk?null:c((line-LN0)/LN1)],w};
 }
+const SH=[4,22],LN0=2.2,LN1=4;
 const PN=['Kilap minyak','Kemerahan','Noda dan warna tidak rata','Garis halus'],LV=v=>v==null?-1:v<34?0:v<67?1:2,LN=['Sedikit','Sedang','Banyak'];
-const PD=[['Dahi dan hidung hampir tidak memantulkan cahaya.','Ada kilap di dahi atau hidung.','Kilap jelas di dahi atau hidung.'],['Pipi dan hidung sewarna dengan area sekitarnya.','Pipi atau hidung sedikit lebih merah.','Pipi atau hidung jelas lebih merah.'],['Hampir tidak ada titik lebih gelap di pipi.','Ada beberapa titik lebih gelap di pipi.','Banyak titik lebih gelap di pipi.'],['Permukaan kulit tampak halus.','Ada sedikit garis atau tekstur.','Garis atau tekstur terlihat jelas.']];
+const PD=[['Dahi dan hidung hampir tidak memantulkan cahaya.','Ada kilap di dahi atau hidung.','Kilap jelas di dahi atau hidung.'],['Pipi dan hidung sewarna dengan area sekitarnya.','Pipi atau hidung sedikit lebih merah.','Pipi atau hidung jelas lebih merah.'],['Hampir tidak ada titik lebih gelap di pipi.','Ada beberapa titik lebih gelap di pipi.','Banyak titik lebih gelap di pipi.'],['Tidak ada garis yang jelas di dahi. Garis tipis bisa tidak tertangkap kamera.','Ada garis mendatar di dahi.','Garis mendatar di dahi terlihat jelas.']];
 function rows(p,code){return p.v.map((v,j)=>{const l=LV(v);let t=l<0?'Tidak terbaca dari foto ini.':PD[j][l];
- if(code&&l>=0){const x=code[j],y='OSPW'.includes(x),n=L[x][1];t+=l===1?` Belum cukup jelas untuk dibandingkan dengan hasil kuis (${n}).`:(l===2)===y?` Sejalan dengan hasil kuis (${n}).`:` Berbeda dari hasil kuis (${n}).`}
+ if(code&&l>=0){const x=code[j],y='OSPW'.includes(x),n=L[x][1];t+=l===1?` Belum cukup jelas untuk dibandingkan dengan hasil kuis (${n}).`:j===3&&!l&&y?` Belum bisa dibandingkan dengan hasil kuis (${n}).`:(l===2)===y?` Sejalan dengan hasil kuis (${n}).`:` Berbeda dari hasil kuis (${n}).`}
  return `<li><div class="h"><span>${PN[j]}</span><span>${l<0?'Tidak terbaca':LN[l]}</span></div>${l<0?'':`<i style="--v:${v}%"></i>`}<p>${t}</p></li>`}).join('')}
-$('an').onclick=()=>{paint();const p=analyze(cx.getImageData(0,0,W,H),T.s);
+$('an').onclick=async()=>{paint();const t=tok;
+ if(seen===0){$('an').disabled=true;let n=0;try{const f=await getApi();n=(await f.detectAllFaces(cv,new f.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:.3}))).length}catch{n=1}
+  if(t!==tok)return;$('an').disabled=false;if(!n){$('pe').textContent='Belum ada wajah yang jelas di dalam oval. Perbesar wajahnya, atau pakai foto yang lebih dekat.';return}}
+ if(Math.abs(yaw)>YAW){$('pe').textContent='Wajah menoleh ke samping, jadi pipi dan dahi tidak terbaca benar. Pakai foto yang menghadap lurus.';return}
+ if(T.s>3.2){$('pe').textContent='Wajah di foto ini terlalu kecil untuk dibaca. Pakai foto yang lebih dekat.';return}
+ const p=analyze(cx.getImageData(0,0,W,H),T.s);
  if(!p){$('pe').textContent='Kulit wajah tidak terbaca di posisi ini. Geser foto sampai mata dan mulut pas, atau ganti foto.';return}
+ if(p.v.every(x=>x==null)){$('pe').textContent=p.w.join(' ')+' Hasilnya tidak bisa dipercaya, jadi tidak ditampilkan. Coba foto lain dengan cahaya rata.';return}
  S.ph=p;shot=cv.toDataURL('image/jpeg',.9);show(3);$('pw').textContent=p.w.length?p.w.join(' ')+' Hasilnya kurang akurat, sebaiknya ganti foto.':'';$('pw').hidden=!p.w.length;$('pr').innerHTML=rows(p);$('pt').focus({preventScroll:true});scrollTo(0,0)};
 $('photo').onclick=e=>{const b=e.target.closest('button');if(!b)return;if('skip'in b.dataset){S.i=0;drawQ(1);scrollTo(0,0)}else if('new'in b.dataset){S.ph=null;resetP()}};
 
